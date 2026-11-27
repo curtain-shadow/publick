@@ -29,3 +29,11 @@ urlpatterns = [
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
+else:
+    # 生产环境：静态文件交给 WhiteNoise，但 /media/ 里的纹样图片仍需要一个视图来托管。
+    # 部署在 Render 免费层、没有 nginx，直接用 Django 的 serve 视图最简单可靠。
+    from django.views.static import serve
+    from django.urls import re_path
+    urlpatterns += [
+        re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    ]
