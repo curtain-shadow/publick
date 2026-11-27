@@ -11,21 +11,43 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    return os.environ.get(name, "1" if default else "0").lower() in ("1", "true", "yes", "on")
+
+
+def _env_list(name: str, default: str = "") -> list[str]:
+    return [x.strip() for x in os.environ.get(name, default).split(",") if x.strip()]
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-!^epruh+5wmi%-y^vzz&i(#nqzt_uca-2e-&*w@p_=$j5cxfx!"
+# 生产用环境变量注入；开发时才回退到下面这个固定值。
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "django-insecure-!^epruh+5wmi%-y^vzz&i(#nqzt_uca-2e-&*w@p_=$j5cxfx!",
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# 默认关闭；本地开发设 DJANGO_DEBUG=1 打开。
+DEBUG = _env_bool("DJANGO_DEBUG", False)
 
-ALLOWED_HOSTS = ['*']  # 修改：允许所有主机访问
+# 生产环境必须显式配置域名；未配置时退化为允许所有主机（仅开发用）。
+ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", "*")
+CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+
+# Render 会自动注入外部域名，直接放行，免去手工配置
+_render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+if _render_host:
+    ALLOWED_HOSTS.append(_render_host)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{_render_host}")
 
 
 # Application definition
@@ -53,7 +75,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "corsheaders.middleware.CorsMiddleware",  # 添加：CORS中间件（放在最前面）
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # 生产环境托管静态文件（Render 无 nginx）
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -82,21 +105,31 @@ TEMPLATES = [
 WSGI_APPLICATION = "chinese_pattern_library.wsgi.application"
 
 
-# Database - MySQL配置
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.mysql",
-        "NAME": "chinese_pattern_library",  
-        "USER": "root",                 
-        "PASSWORD": "mysql",                
-        "HOST": "192.168.225.186",
-        "PORT": "3306",
-        "OPTIONS": {
-            "charset": "utf8mb4",
-            "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
+# Database
+# 生产/演示默认 SQLite（单文件、零依赖，方便部署到免费层）；
+# 本地想连 MySQL 时设 DB_ENGINE=mysql 并给出 DB_* 环境变量即可。
+if os.environ.get("DB_ENGINE", "sqlite").lower() == "mysql":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": os.environ.get("DB_NAME", "chinese_pattern_library"),
+            "USER": os.environ.get("DB_USER", "root"),
+            "PASSWORD": os.environ.get("DB_PASSWORD", ""),
+            "HOST": os.environ.get("DB_HOST", "127.0.0.1"),
+            "PORT": os.environ.get("DB_PORT", "3306"),
+            "OPTIONS": {
+                "charset": "utf8mb4",
+                "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
+            },
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(os.environ.get("SQLITE_PATH", BASE_DIR / "db.sqlite3")),
+        }
+    }
 
 # ========== 邮箱配置 ==========
 # QQ邮箱配置
@@ -143,6 +176,12 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]  # 添加：静态文件目录
+
+# 生产环境用 WhiteNoise 压缩并缓存静态文件；开发时保持默认即可
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
 
 # Media files (用户上传文件)
 MEDIA_URL = "media/"

@@ -1,7 +1,9 @@
 Django>=4.2
 djangorestframework
 django-filter
+django-cors-headers
 Pillow
 django-ckeditor
 numpy
-mysqlclient
+whitenoise
+gunicorn
